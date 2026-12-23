@@ -47,7 +47,7 @@ export async function closeDb(): Promise<void> {
 
 export async function initDatabase(): Promise<void> {
   const db = getDb();
-
+    await ensureColumn('boilers', 'last_seen_at', 'TEXT');
   try {
     await db.execute('PRAGMA foreign_keys = ON');
   } catch {
@@ -275,6 +275,44 @@ export async function initDatabase(): Promise<void> {
       updated_by TEXT NOT NULL,
       FOREIGN KEY (boiler_id) REFERENCES boilers(id) ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS routers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  vendor TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  serial_no TEXT NOT NULL DEFAULT '',
+  boiler_id TEXT,
+  is_active INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  api_key_hash TEXT NOT NULL,
+  key_prefix TEXT NOT NULL DEFAULT '',
+  vpn_ip TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'UNKNOWN',
+  last_seen_at TEXT,
+  rssi_dbm REAL,
+  signal_label TEXT NOT NULL DEFAULT '',
+  collector_version TEXT NOT NULL DEFAULT '',
+  modbus_host TEXT NOT NULL DEFAULT '',
+  modbus_port INTEGER NOT NULL DEFAULT 502,
+  modbus_unit_id INTEGER NOT NULL DEFAULT 1,
+  modbus_function INTEGER NOT NULL DEFAULT 3,
+  poll_interval_sec INTEGER NOT NULL DEFAULT 10,
+  registers_json TEXT,
+  config_version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (boiler_id) REFERENCES boilers(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_routers_boiler
+ON routers(boiler_id);
+
+CREATE INDEX IF NOT EXISTS idx_routers_api_key
+ON routers(api_key_hash);
+
+CREATE INDEX IF NOT EXISTS idx_routers_last_seen
+ON routers(last_seen_at); 
 
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
   `);
@@ -374,25 +412,6 @@ export async function pruneOldTelemetry(retentionDays?: number): Promise<{ delet
 // Background retention job
 // ---------------------------------------------------------------------------
 
-let retentionTimer: ReturnType<typeof setInterval> | null = null;
-
-async function runRetentionTasks(): Promise<void> {
-  try {
-    const deletedSessions = await cleanupExpiredSessions();
-    const result = await pruneOldTelemetry();
-
-    console.log('[Retention] Completed:', {
-      deletedSessions,
-      deletedTelemetry: result.deletedTelemetry,
-      deletedDeliveries: result.deletedDeliveries,
-    });
-  } catch (err) {
-    console.error(
-      '[Retention] Job failed:',
-      err instanceof Error ? err.message : err
-    );
-  }
-}
 
 export function startRetentionJob(): void {
   // Prevent duplicate background jobs
@@ -641,4 +660,79 @@ async function seedInitialData(db: Client): Promise<void> {
       args: a,
     });
   }
+}
+export async function pruneOldTelemetry(
+  retentionDays?: number
+): Promise<{ deletedTelemetry: number; deletedDeliveries: number }> {
+  const rawDays = retentionDays ?? Number(process.env.RETENTION_DAYS || 90);
+  const days = Number.isFinite(rawDays) && rawDays >= 7
+    ? Math.floor(rawDays)
+    : 90;
+
+  const cutoffIso = new Date(Date.now() - days * 86400_000).toISOString();
+  const db = getDb();
+
+  // Roll up before deleting raw rows so hourly history stays preserved
+  await rollupHourlyTelemetry(days * 24 + 48);
+
+  const telRes = await db.execute({
+    sql: 'DELETE FROM telemetry WHERE ts < ?',
+    args: [cutoffIso],
+  });
+
+  const delRes = await db.execute({
+    sql: 'DELETE FROM alert_deliveries WHERE sent_at < ?',
+    args: [cutoffIso],
+  });
+
+  return {
+    deletedTelemetry: Number(telRes.rowsAffected ?? 0),
+    deletedDeliveries: Number(delRes.rowsAffected ?? 0),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Background retention job — phải nằm ngoài pruneOldTelemetry()
+// ---------------------------------------------------------------------------
+
+let retentionTimer: ReturnType<typeof setInterval> | null = null;
+let retentionRunning = false;
+
+async function runRetentionTasks(): Promise<void> {
+  if (retentionRunning) return;
+  retentionRunning = true;
+
+  try {
+    const deletedSessions = await cleanupExpiredSessions();
+    const result = await pruneOldTelemetry();
+
+    console.log('[Retention] Completed:', {
+      deletedSessions,
+      deletedTelemetry: result.deletedTelemetry,
+      deletedDeliveries: result.deletedDeliveries,
+    });
+  } catch (err) {
+    console.error(
+      '[Retention] Job failed:',
+      err instanceof Error ? err.message : err
+    );
+  } finally {
+    retentionRunning = false;
+  }
+}
+
+export function startRetentionJob(): void {
+  if (retentionTimer) return;
+
+  // Chạy một lần sau khi server khởi động
+  void runRetentionTasks();
+
+  // Lặp lại mỗi 24 giờ
+  retentionTimer = setInterval(() => {
+    void runRetentionTasks();
+  }, 24 * 60 * 60 * 1000);
+
+  retentionTimer.unref?.();
+
+  console.log('[Retention] Background job started (24-hour interval).');
 }
