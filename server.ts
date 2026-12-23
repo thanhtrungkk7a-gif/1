@@ -21,7 +21,6 @@ import {
 import { isSimulatorRunning, startTelemetrySimulator } from './server/simulator';
 import { sendWebhookNotification, validateWebhookUrl } from './server/webhook';
 import { startAlertWatchdog } from './server/alertEngine';
-import { apiNotFound, enableAsyncErrors, errorHandler } from './server/http';
 // HTTP
 import { apiNotFound, enableAsyncErrors, errorHandler } from './http';
 import { collectorConfigHandler, heartbeatHandler, ingestHandler } from './ingest';
