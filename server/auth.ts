@@ -38,3 +38,54 @@ export function verifyEnvAdminPasscode(input: string): boolean {
 export function roleAllows(userRole: UserRole, required: UserRole[]): boolean {
   return required.includes(userRole);
 }
+
+/**
+ * Giới hạn đăng nhập:
+ * - Tối đa 5 lần đăng nhập thất bại.
+ * - Khóa đăng nhập trong cửa sổ 15 phút.
+ * - Đếm riêng theo từng key (IP hoặc tài khoản).
+ */
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+interface LoginFailureRecord {
+  count: number;
+  windowStart: number;
+}
+
+const loginFailures = new Map<string, LoginFailureRecord>();
+
+export function isLoginLimited(key: string): boolean {
+  const record = loginFailures.get(key);
+
+  if (!record) return false;
+
+  const now = Date.now();
+
+  // Hết thời gian giới hạn: xóa bộ đếm.
+  if (now - record.windowStart >= LOGIN_WINDOW_MS) {
+    loginFailures.delete(key);
+    return false;
+  }
+
+  return record.count >= LOGIN_MAX_FAILURES;
+}
+
+export function recordLoginFailure(key: string): void {
+  const now = Date.now();
+  const record = loginFailures.get(key);
+
+  if (!record || now - record.windowStart >= LOGIN_WINDOW_MS) {
+    loginFailures.set(key, {
+      count: 1,
+      windowStart: now,
+    });
+    return;
+  }
+
+  record.count += 1;
+}
+
+export function clearLoginFailures(key: string): void {
+  loginFailures.delete(key);
+}
