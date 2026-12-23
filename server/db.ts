@@ -74,10 +74,7 @@ export async function initDatabase(): Promise<void> {
     // Some remote libSQL configurations manage PRAGMAs automatically
   }
 
-  await db.executeMultiple(`
-
-
-  await db.executeMultiple(`
+await db.executeMultiple(`
     CREATE TABLE IF NOT EXISTS boilers (
       id TEXT PRIMARY KEY,
       code TEXT NOT NULL,
@@ -98,9 +95,8 @@ export async function initDatabase(): Promise<void> {
       router_5g_connected INTEGER NOT NULL DEFAULT 1,
       sim_mode TEXT NOT NULL DEFAULT 'NORMAL',
       last_updated_at TEXT NOT NULL
-    );  // Migration: bổ sung cột cho database cũ
-   await ensureColumn('boilers', 'last_seen_at', 'TEXT');
-    
+        );
+
     CREATE TABLE IF NOT EXISTS telemetry (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       boiler_id TEXT NOT NULL,
