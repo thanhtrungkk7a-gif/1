@@ -45,14 +45,37 @@ export async function closeDb(): Promise<void> {
   }
 }
 
+
+async function ensureColumn(
+  table: string,
+  column: string,
+  definition: string
+): Promise<void> {
+  const db = getDb();
+
+  const result = await db.execute(`PRAGMA table_info(${table})`);
+  const exists = result.rows.some(
+    (row) => String(row.name) === column
+  );
+
+  if (!exists) {
+    await db.execute(
+      `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`
+    );
+  }
+}
+
 export async function initDatabase(): Promise<void> {
   const db = getDb();
-    await ensureColumn('boilers', 'last_seen_at', 'TEXT');
+
   try {
     await db.execute('PRAGMA foreign_keys = ON');
   } catch {
     // Some remote libSQL configurations manage PRAGMAs automatically
   }
+
+  await db.executeMultiple(`
+
 
   await db.executeMultiple(`
     CREATE TABLE IF NOT EXISTS boilers (
@@ -75,8 +98,9 @@ export async function initDatabase(): Promise<void> {
       router_5g_connected INTEGER NOT NULL DEFAULT 1,
       sim_mode TEXT NOT NULL DEFAULT 'NORMAL',
       last_updated_at TEXT NOT NULL
-    );
-
+    );  // Migration: bổ sung cột cho database cũ
+   await ensureColumn('boilers', 'last_seen_at', 'TEXT');
+    
     CREATE TABLE IF NOT EXISTS telemetry (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       boiler_id TEXT NOT NULL,
@@ -314,8 +338,11 @@ ON routers(api_key_hash);
 CREATE INDEX IF NOT EXISTS idx_routers_last_seen
 ON routers(last_seen_at); 
 
-    CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+       CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
   `);
+
+  // Migration: bổ sung cột cho các database đã tồn tại
+  await ensureColumn('boilers', 'last_seen_at', 'TEXT');
 
   // Safe idempotent migration: remove any duplicate (boiler_id, ts) telemetry rows before enforcing uniqueness
   await db.execute(
@@ -403,51 +430,7 @@ export async function rollupHourlyTelemetry(lookbackHours = 24 * 8): Promise<num
   return Number(res.rowsAffected ?? 0);
 }
 
-export async function pruneOldTelemetry(retentionDays?: number): Promise<{ deletedTelemetry: number; deletedDeliveries: number }> {
-  const rawDays = retentionDays ?? Number(process.env.RETENTION_DAYS || 90);
-  const days = Number.isFinite(rawDays) && rawDays >= 7 ? Math.floor(rawDays) : 90;
-  const cutoffIso = new Date(Date.now() - days * 86400_000).toISOString();
-  const db = getDb();
-  // ---------------------------------------------------------------------------
-// Background retention job
-// ---------------------------------------------------------------------------
 
-
-export function startRetentionJob(): void {
-  // Prevent duplicate background jobs
-  if (retentionTimer) return;
-
-  // Run once after startup
-  void runRetentionTasks();
-
-  // Repeat every 24 hours
-  retentionTimer = setInterval(() => {
-    void runRetentionTasks();
-  }, 24 * 60 * 60 * 1000);
-
-  // Do not let this timer prevent graceful process termination
-  retentionTimer.unref?.();
-
-  console.log('[Retention] Background job started (24-hour interval).');
-}
-
-  // Roll up before deleting raw rows so hourly history stays preserved
-  await rollupHourlyTelemetry(days * 24 + 48);
-
-  const telRes = await db.execute({
-    sql: 'DELETE FROM telemetry WHERE ts < ?',
-    args: [cutoffIso],
-  });
-  const delRes = await db.execute({
-    sql: 'DELETE FROM alert_deliveries WHERE sent_at < ?',
-    args: [cutoffIso],
-  });
-
-  return {
-    deletedTelemetry: Number(telRes.rowsAffected ?? 0),
-    deletedDeliveries: Number(delRes.rowsAffected ?? 0),
-  };
-}
 
 function pseudoNoise(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
