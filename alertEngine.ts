@@ -1,5 +1,5 @@
 import { getDb } from './db';
-import { sendWebhookNotification } from './webhook';
+import { sendWebhookNotification } from './server/webhook';
 
 type Severity = 'INFO' | 'WARNING' | 'CRITICAL';
 
