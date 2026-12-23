@@ -22,9 +22,11 @@ import { isSimulatorRunning, startTelemetrySimulator } from './server/simulator'
 import { sendWebhookNotification, validateWebhookUrl } from './server/webhook';
 import { startAlertWatchdog } from './server/alertEngine';
 import { apiNotFound, enableAsyncErrors, errorHandler } from './server/http';
-import { collectorConfigHandler, heartbeatHandler, ingestHandler } from './server/ingest';
-import { registerRouterRoutes } from './server/routers';
-import { queryAggregated, queryRecentRaw } from './server/telemetry';
+// HTTP
+import { apiNotFound, enableAsyncErrors, errorHandler } from './http';
+import { collectorConfigHandler, heartbeatHandler, ingestHandler } from './ingest';
+import { registerRouterRoutes } from './routers';
+import { queryAggregated, queryRecentRaw } from './telemetry';
 import { computeComplianceStats, formatGasValue } from './src/lib/emissionsMath';
 import type { ConcentrationUnit, TelemetryPoint, UserItem, UserRole } from './src/lib/types';
 
