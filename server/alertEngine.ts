@@ -222,3 +222,84 @@ export async function processTelemetryAlerts(params: {
 
   return { alertsTriggered, alertsClosed };
 }
+
+// ---------------------------------------------------------------------------
+// Watchdog: kiểm tra mất dữ liệu và cập nhật trạng thái kết nối
+// ---------------------------------------------------------------------------
+
+let watchdogTimer: NodeJS.Timeout | null = null;
+
+export function startAlertWatchdog(): void {
+  if (watchdogTimer) return;
+
+  const tick = async (): Promise<void> => {
+    try {
+      const db = getDb();
+
+      const res = await db.execute(`
+        SELECT
+          b.id,
+          b.online,
+          b.router_5g_connected,
+          b.last_updated_at,
+          b.last_seen_at,
+          COALESCE(t.stale_timeout_sec, 60) AS stale_sec
+        FROM boilers b
+        LEFT JOIN thresholds t ON t.boiler_id = b.id
+      `);
+
+      const now = Date.now();
+
+      for (const b of res.rows) {
+        const id = String(b.id);
+        const staleMs = Number(b.stale_sec) * 1000;
+
+        const lastData = Date.parse(String(b.last_updated_at ?? '')) || 0;
+        const lastSeen = Math.max(
+          lastData,
+          Date.parse(String(b.last_seen_at ?? '')) || 0
+        );
+
+        if (
+          now - lastSeen > staleMs &&
+          (Number(b.router_5g_connected) === 1 || Number(b.online) === 1)
+        ) {
+          await db.execute({
+            sql: `
+              UPDATE boilers
+              SET router_5g_connected = 0, online = 0
+              WHERE id = ?
+            `,
+            args: [id],
+          });
+        } else if (
+          now - lastData > staleMs &&
+          Number(b.online) === 1
+        ) {
+          await db.execute({
+            sql: 'UPDATE boilers SET online = 0 WHERE id = ?',
+            args: [id],
+          });
+        }
+
+        // Kiểm tra cảnh báo dựa trên dữ liệu telemetry mới.
+        // Việc xử lý cảnh báo ngưỡng vẫn do processTelemetryAlerts đảm nhiệm.
+      }
+    } catch (err) {
+      console.error(
+        '[watchdog] lỗi:',
+        err instanceof Error ? err.message : err
+      );
+    }
+  };
+
+  watchdogTimer = setInterval(() => {
+    void tick();
+  }, 15_000);
+
+  watchdogTimer.unref();
+
+  setTimeout(() => {
+    void tick();
+  }, 5_000).unref();
+}
