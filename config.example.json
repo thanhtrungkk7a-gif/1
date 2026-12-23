@@ -1,0 +1,35 @@
+{
+  "_ghi_chú": "Chỉ cần 2 trường server_url và ingest_key (khóa riêng của router, cấp trong Thiết bị & hiệu chuẩn). Địa chỉ DTI, thanh ghi và chu kỳ đọc lấy từ máy chủ. Mục modbus bên dưới chỉ là dự phòng khi chưa đặt trên máy chủ; địa chỉ thanh ghi chỉ là VÍ DỤ, phải thay bằng bản đồ trong tài liệu Modbus của Autoflame cho đúng model DTI/Mk8/EGA EVO.",
+
+  "server_url": "https://your-app.onrender.com",
+  "ingest_key": "rtk_THAY_BẰNG_KHÓA_CỦA_ROUTER",
+  "remote_config": true,
+
+  "heartbeat_sec": 60,
+  "batch_size": 200,
+  "http_timeout_sec": 15,
+  "buffer_path": "/root/emissions_buffer.jsonl",
+  "max_buffer_points": 20000,
+  "rssi_command": "",
+
+  "modbus": {
+    "host": "",
+    "port": 502,
+    "unit_id": 1,
+    "timeout_sec": 3,
+    "function": 3,
+    "registers": [
+      { "key": "o2Pct",         "address": 100, "type": "u16", "scale": 0.01 },
+      { "key": "coPpm",         "address": 101, "type": "u16", "scale": 1 },
+      { "key": "noxPpm",        "address": 102, "type": "u16", "scale": 1 },
+      { "key": "so2Ppm",        "address": 103, "type": "u16", "scale": 1 },
+      { "key": "flueTempC",     "address": 104, "type": "s16", "scale": 0.1 },
+      { "key": "efficiencyPct", "address": 105, "type": "u16", "scale": 0.1 },
+      { "key": "loadPct",       "address": 200, "type": "u16", "scale": 0.1 },
+      { "key": "fuelServoPct",  "address": 201, "type": "u16", "scale": 0.1 },
+      { "key": "airServoPct",   "address": 202, "type": "u16", "scale": 0.1 },
+      { "key": "errorCode",     "address": 210, "type": "u16", "scale": 1 },
+      { "key": "lockout",       "address": 211, "type": "u16", "scale": 1 }
+    ]
+  }
+}
