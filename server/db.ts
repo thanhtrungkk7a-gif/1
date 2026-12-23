@@ -370,6 +370,47 @@ export async function pruneOldTelemetry(retentionDays?: number): Promise<{ delet
   const days = Number.isFinite(rawDays) && rawDays >= 7 ? Math.floor(rawDays) : 90;
   const cutoffIso = new Date(Date.now() - days * 86400_000).toISOString();
   const db = getDb();
+  // ---------------------------------------------------------------------------
+// Background retention job
+// ---------------------------------------------------------------------------
+
+let retentionTimer: ReturnType<typeof setInterval> | null = null;
+
+async function runRetentionTasks(): Promise<void> {
+  try {
+    const deletedSessions = await cleanupExpiredSessions();
+    const result = await pruneOldTelemetry();
+
+    console.log('[Retention] Completed:', {
+      deletedSessions,
+      deletedTelemetry: result.deletedTelemetry,
+      deletedDeliveries: result.deletedDeliveries,
+    });
+  } catch (err) {
+    console.error(
+      '[Retention] Job failed:',
+      err instanceof Error ? err.message : err
+    );
+  }
+}
+
+export function startRetentionJob(): void {
+  // Prevent duplicate background jobs
+  if (retentionTimer) return;
+
+  // Run once after startup
+  void runRetentionTasks();
+
+  // Repeat every 24 hours
+  retentionTimer = setInterval(() => {
+    void runRetentionTasks();
+  }, 24 * 60 * 60 * 1000);
+
+  // Do not let this timer prevent graceful process termination
+  retentionTimer.unref?.();
+
+  console.log('[Retention] Background job started (24-hour interval).');
+}
 
   // Roll up before deleting raw rows so hourly history stays preserved
   await rollupHourlyTelemetry(days * 24 + 48);
